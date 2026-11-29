@@ -1,0 +1,42 @@
+name: strix-security-scan
+
+on:
+  pull_request:
+  workflow_dispatch: # 也可在 Actions 頁面手動執行
+
+# 最小權限：只讀取程式碼
+permissions:
+  contents: read
+
+# 同一個 PR 有新推送時，取消舊的掃描，避免重複花 API 費用
+concurrency:
+  group: strix-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  strix-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30 # 上限 30 分鐘，避免意外長時間執行
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0 # PR 只掃有改動的檔案，需要完整歷史
+          persist-credentials: false # 不把 GitHub 權杖留在工作目錄
+
+      - name: Install Strix
+        run: curl -sSL https://strix.ai/install | bash
+
+      - name: Run Strix
+        env:
+          STRIX_LLM: ${{ secrets.STRIX_LLM }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+        run: strix -n -t ./ --scan-mode quick --fail-on high
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: strix-report
+          path: strix_runs/
+          retention-days: 7 # 報告含漏洞細節，只保留 7 天
+          if-no-files-found: ignore
